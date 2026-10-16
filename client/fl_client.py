@@ -41,6 +41,9 @@ from torchvision import datasets, transforms
 import config
 from mqtt_client import BaseMQTTClient
 
+torch.set_num_threads(config.TORCH_NUM_THREADS)
+torch.set_num_interop_threads(1)
+
 logger = logging.getLogger(__name__)
 
 
@@ -135,6 +138,9 @@ class FLClient(BaseMQTTClient):
     """
 
     def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("broker_host", config.MQTT_BROKER_HOST)
+        kwargs.setdefault("broker_port", config.MQTT_BROKER_PORT)
+        kwargs.setdefault("keepalive", config.MQTT_KEEPALIVE)
         super().__init__(**kwargs)
 
         # Training config from centralized config module

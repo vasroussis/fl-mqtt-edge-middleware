@@ -1,4 +1,5 @@
-﻿"""
+﻿
+"""
 server/fl_server.py  --  Central FL aggregation server.
 
 Import path resolution (PYTHONPATH=/shared:/app)
@@ -65,6 +66,9 @@ class FLServer(BaseMQTTClient):
     """
 
     def __init__(self, **kwargs: Any) -> None:
+        kwargs.setdefault("broker_host", config.MQTT_BROKER_HOST)
+        kwargs.setdefault("broker_port", config.MQTT_BROKER_PORT)
+        kwargs.setdefault("keepalive", config.MQTT_KEEPALIVE)
         super().__init__(**kwargs)
 
         self.min_clients      = config.MIN_CLIENTS_FOR_ROUND

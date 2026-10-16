@@ -8,6 +8,7 @@ dynamic client participation in Federated Learning (FL) tasks.
 ```
 project/
 ├── docker-compose.yml        # EMQX broker + server + 3 clients
+├── Dockerfile                # Shared FL image (dependencies installed once)
 ├── .env                      # Runtime settings (broker, topics, hyperparams)
 ├── config.py                 # Centralized Python config (mounted to /app)
 ├── data/                     # Shared dataset volume (auto-downloaded)
@@ -49,6 +50,25 @@ docker compose up --build
 # 4. Watch topics live with mosquitto_sub (optional)
 mosquitto_sub -h localhost -t "fl/#" -v
 ```
+
+## CPU Usage
+
+Each client is limited to one PyTorch intra-op thread and one inter-op thread.
+Docker Compose also caps each client at `CLIENT_CPU_LIMIT` CPU cores (default
+`0.5`, or at most `1.5` cores across three clients). Adjust
+`TORCH_NUM_THREADS` and `CLIENT_CPU_LIMIT` in `.env` to tune the limits. These
+settings affect training throughput; lower limits can make each round take
+longer.
+
+The FL server and clients use one shared Docker image, so PyTorch dependencies
+are installed once rather than separately for each service.
+
+## Dataset Initialization
+
+Compose runs `dataset_init` before starting the clients. It downloads both
+MNIST splits into the host `./data` directory; clients then read that shared
+dataset through a read-only mount. On subsequent starts, torchvision reuses
+the existing files instead of downloading them again.
 
 ## LWT (Last Will & Testament) Behaviour
 

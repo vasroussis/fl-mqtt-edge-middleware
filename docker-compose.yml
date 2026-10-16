@@ -11,8 +11,6 @@
 #  * Per-client DATA_PARTITION_ID overrides the global .env default.
 # =============================================================================
 
-version: "3.9"
-
 volumes:
   emqx_data:
   emqx_log:
@@ -72,10 +70,12 @@ services:
   # ── FL Server ───────────────────────────────────────────────────────────────
   fl_server:
     <<: *fl-common
+    image: fl-mqtt-edge:latest
     build:
-      context: ./server
+      context: .
       dockerfile: Dockerfile
     container_name: fl_server
+    command: ["python", "fl_server.py"]
     environment:
       CLIENT_ID: "fl_server"
     volumes:
@@ -83,38 +83,68 @@ services:
       - ./shared:/shared:ro
       - ./config.py:/app/config.py:ro
 
+  # ── One-time MNIST download ─────────────────────────────────────────────────
+  dataset_init:
+    image: fl-mqtt-edge:latest
+    command: ["python", "prepare_data.py"]
+    volumes:
+      - ./client:/app:ro
+      - ./data:/data
+    restart: "no"
+
   # ── FL Client 1 ─────────────────────────────────────────────────────────────
   fl_client_1:
     <<: *fl-common
-    build:
-      context: ./client
-      dockerfile: Dockerfile
+    image: fl-mqtt-edge:latest
     container_name: fl_client_1
+    command: ["python", "fl_client.py"]
+    cpus: ${CLIENT_CPU_LIMIT:-0.5}
+    depends_on:
+      emqx:
+        condition: service_healthy
+      dataset_init:
+        condition: service_completed_successfully
     environment:
       CLIENT_ID: "fl_client_1"
       DATA_PARTITION_ID: "0"       # overrides .env default
+      OMP_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
+      MKL_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
     volumes: *client-volumes
 
   # ── FL Client 2 ─────────────────────────────────────────────────────────────
   fl_client_2:
     <<: *fl-common
-    build:
-      context: ./client
-      dockerfile: Dockerfile
+    image: fl-mqtt-edge:latest
     container_name: fl_client_2
+    command: ["python", "fl_client.py"]
+    cpus: ${CLIENT_CPU_LIMIT:-0.5}
+    depends_on:
+      emqx:
+        condition: service_healthy
+      dataset_init:
+        condition: service_completed_successfully
     environment:
       CLIENT_ID: "fl_client_2"
       DATA_PARTITION_ID: "1"
+      OMP_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
+      MKL_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
     volumes: *client-volumes
 
   # ── FL Client 3 ─────────────────────────────────────────────────────────────
   fl_client_3:
     <<: *fl-common
-    build:
-      context: ./client
-      dockerfile: Dockerfile
+    image: fl-mqtt-edge:latest
     container_name: fl_client_3
+    command: ["python", "fl_client.py"]
+    cpus: ${CLIENT_CPU_LIMIT:-0.5}
+    depends_on:
+      emqx:
+        condition: service_healthy
+      dataset_init:
+        condition: service_completed_successfully
     environment:
       CLIENT_ID: "fl_client_3"
       DATA_PARTITION_ID: "2"
+      OMP_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
+      MKL_NUM_THREADS: ${TORCH_NUM_THREADS:-1}
     volumes: *client-volumes
