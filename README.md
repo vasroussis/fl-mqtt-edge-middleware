@@ -8,29 +8,31 @@ dynamic client participation in Federated Learning (FL) tasks.
 ```
 project/
 ├── docker-compose.yml        # EMQX broker + server + 3 clients
+├── .env                      # Runtime settings (broker, topics, hyperparams)
+├── config.py                 # Centralized Python config (mounted to /app)
 ├── data/                     # Shared dataset volume (auto-downloaded)
+├── shared/
+│   └── mqtt_client.py        # Shared transport layer (mounted read-only to /shared)
 ├── client/
-│   ├── Dockerfile
+│   ├── Dockerfile            # Sets PYTHONPATH=/shared:/app
 │   ├── requirements.txt
-│   ├── mqtt_client.py        # ← BASE CLASS (shared transport layer)
 │   └── fl_client.py          # FL participant: train & publish updates
 └── server/
-    ├── Dockerfile
+    ├── Dockerfile            # Sets PYTHONPATH=/shared:/app
     ├── requirements.txt
-    ├── mqtt_client.py        # copy of the base class
     └── fl_server.py          # FL server: aggregate & broadcast model
 ```
 
 ## MQTT Topic Architecture
 
-| Topic                          | Publisher | Subscriber   | Purpose                         |
-|--------------------------------|-----------|--------------|----------------------------------|
-| `fl/system/requirements`       | Server    | All clients  | Training spec (model, classes…) |
-| `fl/clients/join`              | Client    | Server       | Client registration              |
-| `fl/clients/leave`             | Client / LWT | Server    | Graceful or unexpected departure |
-| `fl/model/global_parameters`   | Server    | All clients  | Global model weights (bytes)     |
-| `fl/clients/updates`           | Client    | Server       | Local model weights (bytes)      |
-| `fl/clients/updates/meta/<id>` | Client    | Server       | Training metadata (JSON)         |
+| Topic                          | Publisher    | Subscriber   | Purpose                          |
+|--------------------------------|--------------|--------------|----------------------------------|
+| `fl/system/requirements`       | Server       | All clients  | Training spec (model, classes…)  |
+| `fl/clients/join`              | Client       | Server       | Client registration              |
+| `fl/clients/leave`             | Client / LWT | Server       | Graceful or unexpected departure |
+| `fl/model/global_parameters`   | Server       | All clients  | Global model weights (bytes)     |
+| `fl/clients/updates`           | Client       | Server       | Local model weights (bytes)      |
+| `fl/clients/updates/meta/<id>` | Client       | Server       | Training metadata (JSON)         |
 
 ## Quick Start
 
@@ -42,7 +44,7 @@ docker compose up emqx
 docker compose up --build
 
 # 3. Open the EMQX Dashboard
-#    → http://localhost:18083  (admin / public)
+#    -> http://localhost:18083  (admin / public)
 
 # 4. Watch topics live with mosquitto_sub (optional)
 mosquitto_sub -h localhost -t "fl/#" -v
@@ -61,14 +63,27 @@ suppresses the LWT.
 
 ## Federated Averaging (FedAvg)
 
-The server implements weighted FedAvg:
+The server implements weighted FedAvg where each client's contribution is
+proportional to its local dataset size:
 
-```
-w_global = Σ (n_i / N) * w_i
-```
+$$w_{\text{global}} = \sum_{i=1}^{K} \frac{n_i}{N} \cdot w_i$$
 
-where `n_i` is the number of training samples on client *i* and
-`N = Σ n_i` is the total.
+| Symbol | Meaning |
+|--------|---------|
+| $K$ | Number of active clients in the current round |
+| $w_i$ | Model weights of client $i$ after local training |
+| $n_i$ | Number of training samples on client $i$ |
+| $N = \sum_{i=1}^{K} n_i$ | Total samples across all clients |
+
+## Data Partitioning
+
+Each client receives a distinct, non-overlapping shard of the dataset:
+
+1. All nodes share the same `PARTITION_SEED` (set in `.env`).
+2. A seeded shuffle of the full index list produces a consistent global ordering.
+3. The shuffled list is sliced into `TOTAL_CLIENTS` equal chunks; client $i$ takes chunk $i$.
+
+This guarantees zero sample overlap, even distribution, and full reproducibility.
 
 ## Extending the System
 
@@ -78,3 +93,5 @@ where `n_i` is the number of training samples on client *i* and
   and point clients at port 8883 with `ssl_context`.
 - **Add authentication**: Set `EMQX_AUTHENTICATION__ENABLE: "true"` and
   configure username/password or JWT in the EMQX Dashboard.
+- **Non-IID partitioning**: Replace `build_partition_indices` in `fl_client.py`
+  with a Dirichlet-sampled split for heterogeneous data simulation.
