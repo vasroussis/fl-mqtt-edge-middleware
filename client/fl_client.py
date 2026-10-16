@@ -1,4 +1,5 @@
-﻿"""
+﻿
+"""
 client/fl_client.py  --  Federated Learning participant node.
 
 Import path resolution
