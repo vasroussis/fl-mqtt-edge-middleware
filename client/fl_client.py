@@ -28,7 +28,10 @@ import io
 import logging
 import os
 import random
+import threading
 import time
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any
 
 import paho.mqtt.client as mqtt
@@ -132,9 +135,9 @@ class FLClient(BaseMQTTClient):
 
     Lifecycle
     ---------
-    1. on_connected()        -> publish join message
-    2. on_message(TOPIC_REQUIREMENTS) -> init dataset shard + model
-    3. on_message(TOPIC_GLOBAL_PARAMS) -> load weights -> local train -> publish update
+    1. on_message(TOPIC_REQUIREMENTS) -> init dataset shard + model, then join
+    2. on_message(TOPIC_GLOBAL_PARAMS/<round>) -> queue local training
+    3. worker thread -> publish round-scoped update without blocking MQTT I/O
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -156,6 +159,14 @@ class FLClient(BaseMQTTClient):
         self.model: nn.Module | None = None
         self.dataloader: DataLoader | None = None
         self._requirements: dict = {}
+        self._dataset_ready = False
+        self._training_rounds: set[str] = set()
+        self._training_round_order: deque[str] = deque(maxlen=64)
+        self._training_rounds_lock = threading.Lock()
+        self._training_executor = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix=f"{self.client_id}-training",
+        )
 
         logger.info(
             "[FLClient] id=%s  partition=%d/%d  epochs=%d  device=%s",
@@ -169,13 +180,17 @@ class FLClient(BaseMQTTClient):
     def topics_to_subscribe(self) -> list[str]:
         return [
             config.TOPIC_REQUIREMENTS,
-            config.TOPIC_GLOBAL_PARAMS,
+            f"{config.TOPIC_GLOBAL_PARAMS}/#",
         ]
 
     # ------------------------------------------------------------------
     # Connection hook
     # ------------------------------------------------------------------
     def on_connected(self) -> None:
+        if self._dataset_ready:
+            self._publish_join()
+
+    def _publish_join(self) -> None:
         join_payload = {
             "client_id":    self.client_id,
             "partition_id": self.partition_id,
@@ -192,12 +207,40 @@ class FLClient(BaseMQTTClient):
     def on_message(self, topic: str, payload: Any, msg: mqtt.MQTTMessage) -> None:
         if topic == config.TOPIC_REQUIREMENTS:
             self._handle_requirements(payload)
-        elif topic == config.TOPIC_GLOBAL_PARAMS:
-            self._handle_global_params(payload)
+        elif topic.startswith(f"{config.TOPIC_GLOBAL_PARAMS}/"):
+            round_id = topic[len(config.TOPIC_GLOBAL_PARAMS) + 1:]
+            if not round_id or "/" in round_id:
+                logger.warning("[PARAMS] Ignoring malformed round topic '%s'", topic)
+                return
+            if not isinstance(payload, bytes):
+                logger.error("[PARAMS] Expected bytes payload, got %s", type(payload))
+                return
+            with self._training_rounds_lock:
+                if round_id in self._training_rounds:
+                    logger.info("[PARAMS] Ignoring duplicate round %s", round_id)
+                    return
+                if len(self._training_round_order) == self._training_round_order.maxlen:
+                    self._training_rounds.discard(self._training_round_order[0])
+                self._training_round_order.append(round_id)
+                self._training_rounds.add(round_id)
+            future = self._training_executor.submit(
+                self._handle_global_params, payload, round_id
+            )
+            future.add_done_callback(self._log_training_failure)
         elif topic == config.TOPIC_LEAVE:
             logger.info("[LEAVE] Peer departed: %s", payload)
         else:
             logger.debug("[MSG] Unhandled topic '%s'", topic)
+
+    @staticmethod
+    def _log_training_failure(future: Future[Any]) -> None:
+        error = future.exception()
+        if error is not None:
+            logger.error(
+                "[TRAIN] Background round failed: %s",
+                error,
+                exc_info=(type(error), error, error.__traceback__),
+            )
 
     # ------------------------------------------------------------------
     # Handler: training requirements
@@ -205,27 +248,27 @@ class FLClient(BaseMQTTClient):
     def _handle_requirements(self, payload: dict) -> None:
         logger.info("[REQ] Received training requirements: %s", payload)
         self._requirements = payload
-        self._init_dataset()
-        self._init_model()
+        if not self._dataset_ready:
+            self._init_dataset()
+            self._init_model()
+            self._dataset_ready = True
+        if self._connected:
+            self._publish_join()
 
     # ------------------------------------------------------------------
     # Handler: global model weights -> trigger local training
     # ------------------------------------------------------------------
-    def _handle_global_params(self, payload: Any) -> None:
+    def _handle_global_params(self, payload: bytes, round_id: str) -> None:
         if self.model is None:
             logger.warning("[PARAMS] Model not initialised yet; skipping round.")
             return
 
-        if not isinstance(payload, bytes):
-            logger.error("[PARAMS] Expected bytes payload, got %s", type(payload))
-            return
-
-        logger.info("[PARAMS] Loading global model weights ...")
+        logger.info("[ROUND %s] Loading global model weights ...", round_id)
         state_dict = torch.load(io.BytesIO(payload), map_location=self.device)
         self.model.load_state_dict(state_dict)
 
         update = self._train_local()
-        self._publish_update(update)
+        self._publish_update(update, round_id)
 
     # ------------------------------------------------------------------
     # Dataset initialisation using the non-overlapping partitioner
@@ -329,20 +372,19 @@ class FLClient(BaseMQTTClient):
     # ------------------------------------------------------------------
     # Publish local update (binary weights + JSON metadata)
     # ------------------------------------------------------------------
-    def _publish_update(self, update: dict) -> None:
-        # Raw binary weights on the main updates topic
+    def _publish_update(self, update: dict, round_id: str) -> None:
+        # Keep weights and metadata on client- and round-specific topics.
         self.publish(
-            topic   = config.TOPIC_LOCAL_UPDATE,
+            topic   = f"{config.TOPIC_LOCAL_UPDATE}/{round_id}/weights/{self.client_id}",
             payload = update["weights"],
             qos     = config.QOS_AT_LEAST_ONCE,
         )
-        # JSON metadata on a client-specific sub-topic so the server can
-        # correlate weights with the sender without parsing binary blobs
-        meta_topic = f"{config.TOPIC_LOCAL_UPDATE}/meta/{self.client_id}"
+        meta_topic = f"{config.TOPIC_LOCAL_UPDATE}/{round_id}/meta/{self.client_id}"
         self.publish(
             topic   = meta_topic,
             payload = {
                 "client_id":    self.client_id,
+                "round_id":     round_id,
                 "partition_id": self.partition_id,
                 "num_samples":  update["num_samples"],
                 "loss":         update["loss"],

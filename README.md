@@ -63,6 +63,14 @@ longer.
 The FL server and clients use one shared Docker image, so PyTorch dependencies
 are installed once rather than separately for each service.
 
+Client training runs on a dedicated worker thread so the MQTT network loop can
+continue receiving messages and sending acknowledgements while local epochs
+run. Model updates use client- and round-specific topics so the server can pair
+each client's weights with its metadata. The aggregation timeout defaults to
+900 seconds to allow CPU-based training to finish; timed-out rounds aggregate
+only complete updates from at least `MIN_CLIENTS_FOR_ROUND` clients, and each
+round is finalized at most once.
+
 ## Dataset Initialization
 
 Compose runs `dataset_init` before starting the clients. It downloads both

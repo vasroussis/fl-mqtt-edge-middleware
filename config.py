@@ -52,7 +52,7 @@ TOPIC_QOS: dict[str, int] = {
 # ---------------------------------------------------------------------------
 TOTAL_CLIENTS:          int   = int(os.getenv("TOTAL_CLIENTS",          "3"))
 MIN_CLIENTS_FOR_ROUND:  int   = int(os.getenv("MIN_CLIENTS_FOR_ROUND",  "2"))
-AGGREGATION_TIMEOUT_S:  float = float(os.getenv("AGGREGATION_TIMEOUT_S", "120"))
+AGGREGATION_TIMEOUT_S:  float = float(os.getenv("AGGREGATION_TIMEOUT_S", "900"))
 NUM_CLASSES:            int   = int(os.getenv("NUM_CLASSES",             "10"))
 DATASET:                str   = os.getenv("DATASET", "MNIST")
 
