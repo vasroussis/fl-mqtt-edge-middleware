@@ -1,125 +1,200 @@
-﻿# Dynamic Pub/Sub Federated Learning Middleware
+# Dynamic Pub/Sub Federated Learning Middleware
 
-A distributed AIoT application that uses MQTT Publish/Subscribe to manage
-dynamic client participation in Federated Learning (FL) tasks.
+A local Docker Compose prototype for federated learning with MQTT. One EMQX
+broker connects a central aggregation server to three training clients. Clients
+train a CNN on local MNIST partitions and send model updates—not image data—to
+the server for weighted Federated Averaging (FedAvg).
+
+## Architecture
+
+```text
+                       Docker Compose network
+                   ┌──────────────────────────┐
+                   │                          │
+                   │   requirements/model     │
+             ┌─────▼─────┐              ┌─────┴────┐
+             │  EMQX     │◄────────────►│ FL server│
+             │  broker  │ updates/join  │  FedAvg  │
+             └─────▲─────┘              └──────────┘
+                   │
+             ┌─────┴─────────────────────┐
+             │             │              │
+        ┌────▼────┐  ┌─────▼───┐    ┌─────▼───┐
+        │ Client 1│  │ Client 2│    │ Client 3│
+        │ shard 0 │  │ shard 1 │    │ shard 2 │
+        └─────────┘  └─────────┘    └─────────┘
+```
+
+Compose starts EMQX, the FL server, three FL clients, and a one-shot MNIST
+initializer. The server builds the shared `fl-mqtt-edge:latest` image from the
+root `Dockerfile`; the other FL services reuse it.
 
 ## Project Layout
 
-```
-project/
-├── docker-compose.yml        # EMQX broker + server + 3 clients
-├── Dockerfile                # Shared FL image (dependencies installed once)
-├── .env                      # Runtime settings (broker, topics, hyperparams)
-├── config.py                 # Centralized Python config (mounted to /app)
-├── data/                     # Shared dataset volume (auto-downloaded)
+```text
+.
+├── docker-compose.yml       # Broker, server, clients, and dataset initializer
+├── Dockerfile               # Shared CPU-only FL image
+├── .dockerignore
+├── .env                     # Runtime configuration
+├── config.py                # Central Python configuration
+├── data/                    # Host dataset directory, populated on first run
 ├── shared/
-│   └── mqtt_client.py        # Shared transport layer (mounted read-only to /shared)
+│   └── mqtt_client.py       # Shared MQTT transport
 ├── client/
-│   ├── Dockerfile            # Sets PYTHONPATH=/shared:/app
-│   ├── requirements.txt
-│   └── fl_client.py          # FL participant: train & publish updates
+│   ├── fl_client.py         # Client model, partitioning, training, updates
+│   ├── prepare_data.py      # Downloads MNIST train and test splits
+│   └── requirements.txt
 └── server/
-    ├── Dockerfile            # Sets PYTHONPATH=/shared:/app
-    ├── requirements.txt
-    └── fl_server.py          # FL server: aggregate & broadcast model
+    ├── fl_server.py         # Global model and FedAvg aggregation
+    └── requirements.txt
 ```
 
-## MQTT Topic Architecture
+The source, shared MQTT helper, central config, and dataset are mounted into
+the relevant containers. Client CPU and PyTorch thread limits are configurable
+in `.env`.
 
-| Topic                          | Publisher    | Subscriber   | Purpose                          |
-|--------------------------------|--------------|--------------|----------------------------------|
-| `fl/system/requirements`       | Server       | All clients  | Training spec (model, classes…)  |
-| `fl/clients/join`              | Client       | Server       | Client registration              |
-| `fl/clients/leave`             | Client / LWT | Server       | Graceful or unexpected departure |
-| `fl/model/global_parameters`   | Server       | All clients  | Global model weights (bytes)     |
-| `fl/clients/updates`           | Client       | Server       | Local model weights (bytes)      |
-| `fl/clients/updates/meta/<id>` | Client       | Server       | Training metadata (JSON)         |
+## Requirements and Quick Start
 
-## Quick Start
+- Docker Desktop with the Linux container engine running.
+- Internet access on the first run to download the image dependencies and MNIST.
 
-```bash
-# 1. Start the broker (and wait for the health-check to pass)
-docker compose up emqx
+From the project directory, start the system:
 
-# 2. Start everything
+```powershell
 docker compose up --build
-
-# 3. Open the EMQX Dashboard
-#    -> http://localhost:18083  (admin / public)
-
-# 4. Watch topics live with mosquitto_sub (optional)
-mosquitto_sub -h localhost -t "fl/#" -v
 ```
 
-## CPU Usage
+The first build installs the CPU-only PyTorch dependencies and can take several
+minutes. `dataset_init` downloads MNIST into the host `./data` folder; clients
+wait for that initializer to finish before starting. Later runs reuse the
+downloaded dataset.
 
-Each client is limited to one PyTorch intra-op thread and one inter-op thread.
-Docker Compose also caps each client at `CLIENT_CPU_LIMIT` CPU cores (default
-`0.5`, or at most `1.5` cores across three clients). Adjust
-`TORCH_NUM_THREADS` and `CLIENT_CPU_LIMIT` in `.env` to tune the limits. These
-settings affect training throughput; lower limits can make each round take
-longer.
+To inspect service status or follow logs from another terminal:
 
-The FL server and clients use one shared Docker image, so PyTorch dependencies
-are installed once rather than separately for each service.
+```powershell
+docker compose ps
+docker compose logs -f fl_server fl_client_1 fl_client_2 fl_client_3
+```
 
-Client training runs on a dedicated worker thread so the MQTT network loop can
-continue receiving messages and sending acknowledgements while local epochs
-run. Model updates use client- and round-specific topics so the server can pair
-each client's weights with its metadata. The aggregation timeout defaults to
-900 seconds to allow CPU-based training to finish; timed-out rounds aggregate
-only complete updates from at least `MIN_CLIENTS_FOR_ROUND` clients, and each
-round is finalized at most once.
+Open the EMQX dashboard at <http://localhost:18083>. Its development
+credentials are configured by `EMQX_DASHBOARD_USER` and
+`EMQX_DASHBOARD_PASSWORD` in `.env`.
 
-## Dataset Initialization
+Press **Ctrl+C** in the `docker compose up` terminal to stop the services.
+Federated rounds continue automatically while the services are running.
 
-Compose runs `dataset_init` before starting the clients. It downloads both
-MNIST splits into the host `./data` directory; clients then read that shared
-dataset through a read-only mount. On subsequent starts, torchvision reuses
-the existing files instead of downloading them again.
+## MNIST Data and Partitions
 
-## LWT (Last Will & Testament) Behaviour
+`client/prepare_data.py` downloads both MNIST splits:
 
-Each client registers an LWT on `fl/clients/leave` at connection time.
-If a client crashes or loses network access, the EMQX broker automatically
-publishes the will message so the server can remove it from the active set
-without waiting for a TCP timeout.
+- **Training split:** 60,000 labeled images. This is the only split currently
+  used for client training.
+- **Test split:** 10,000 labeled images. It is downloaded but is not currently
+  used for model evaluation.
+- **Validation split:** The project does not currently create one.
 
-Graceful disconnects call `BaseMQTTClient.disconnect()`, which publishes a
-clean departure message *before* sending MQTT DISCONNECT, so the broker
-suppresses the LWT.
+All clients mount the same host `./data` folder read-only. Each client
+deterministically selects a different, non-overlapping 20,000-example subset
+of the 60,000 training examples using its `DATA_PARTITION_ID` and the shared
+`PARTITION_SEED`. This is a federated-learning simulation: the code uses
+different client subsets, but the dataset files are physically present in a
+shared host folder and are not isolated per client.
 
-## Federated Averaging (FedAvg)
+The MNIST images and labels are not published over MQTT. The clients read
+their local subsets from the mounted dataset and transmit model parameters
+and training metadata.
 
-The server implements weighted FedAvg where each client's contribution is
-proportional to its local dataset size:
+## MQTT Topics and Message Flow
 
-$$w_{\text{global}} = \sum_{i=1}^{K} \frac{n_i}{N} \cdot w_i$$
+| Topic | Publisher | Subscriber | Content |
+|---|---|---|---|
+| `fl/system/requirements` | Server | Clients | Retained training configuration |
+| `fl/clients/join` | Clients | Server | Client ID, partition ID, and device |
+| `fl/clients/leave` | Clients / EMQX LWT | Server | Graceful or unexpected departure |
+| `fl/model/global_parameters/<round_id>` | Server | Clients | Serialized global model weights |
+| `fl/clients/updates/<round_id>/weights/<client_id>` | Client | Server | Serialized local model weights |
+| `fl/clients/updates/<round_id>/meta/<client_id>` | Client | Server | Sample count, loss, accuracy, and IDs |
 
-| Symbol | Meaning |
-|--------|---------|
-| $K$ | Number of active clients in the current round |
-| $w_i$ | Model weights of client $i$ after local training |
-| $n_i$ | Number of training samples on client $i$ |
-| $N = \sum_{i=1}^{K} n_i$ | Total samples across all clients |
+A round proceeds as follows:
 
-## Data Partitioning
+1. The server publishes retained training requirements. A client initializes
+   its model and training partition, then registers with the server.
+2. When at least `MIN_CLIENTS_FOR_ROUND` clients have joined, the server sends
+   the current global weights with a unique round ID.
+3. Each client loads those weights and trains locally for `LOCAL_EPOCHS`.
+   Training runs on a worker thread so MQTT callbacks can keep processing
+   messages.
+4. Each client publishes its weights and metadata on topics containing both
+   the round ID and client ID. The server ignores stale or unexpected updates.
+5. The server applies sample-count-weighted FedAvg and starts the next round.
 
-Each client receives a distinct, non-overlapping shard of the dataset:
+The round-specific topics keep updates from different clients and rounds from
+being confused. A round timeout defaults to 900 seconds. If it expires, the
+server aggregates only complete updates when at least the configured minimum
+number of clients have responded; otherwise it discards that round.
 
-1. All nodes share the same `PARTITION_SEED` (set in `.env`).
-2. A seeded shuffle of the full index list produces a consistent global ordering.
-3. The shuffled list is sliced into `TOTAL_CLIENTS` equal chunks; client $i$ takes chunk $i$.
+## Federated Averaging
 
-This guarantees zero sample overlap, even distribution, and full reproducibility.
+The server weights each client's model by the number of local training samples
+represented by its update:
 
-## Extending the System
+$$w_{\mathrm{global}} = \sum_{i=1}^{K} \frac{n_i}{N} w_i,
+\qquad N = \sum_{i=1}^{K} n_i$$
 
-- **Swap the model**: Replace `SimpleCNN` in both `fl_client.py` and
-  `fl_server.py` with any `nn.Module`.
-- **Add TLS**: Mount certs into EMQX, set `EMQX_LISTENERS__SSL__DEFAULT__SSL_OPTIONS`
-  and point clients at port 8883 with `ssl_context`.
-- **Add authentication**: Set `EMQX_AUTHENTICATION__ENABLE: "true"` and
-  configure username/password or JWT in the EMQX Dashboard.
-- **Non-IID partitioning**: Replace `build_partition_indices` in `fl_client.py`
-  with a Dirichlet-sampled split for heterogeneous data simulation.
+Here, $K$ is the number of updates included in the round, $w_i$ is client
+$i$'s locally trained model, and $n_i$ is that client's sample count.
+
+## CPU and Training Configuration
+
+The shared image uses CPU-only PyTorch. By default, each client is limited to
+one CPU core's half (`CLIENT_CPU_LIMIT=0.5`) and one PyTorch intra-op thread
+(`TORCH_NUM_THREADS=1`). Across three clients, the Compose CPU limit totals at
+most 1.5 cores. Adjust these values in `.env`; tighter limits reduce CPU use
+but can make rounds take longer.
+
+Other useful `.env` settings include:
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| `TOTAL_CLIENTS` | `3` | Number of configured clients |
+| `MIN_CLIENTS_FOR_ROUND` | `2` | Minimum joined clients needed to start a round |
+| `AGGREGATION_TIMEOUT_S` | `900` | Maximum wait for a round's client updates |
+| `LOCAL_EPOCHS` | `3` | Local passes over each client's partition |
+| `BATCH_SIZE` | `32` | Client training batch size |
+| `LEARNING_RATE` | `0.01` | SGD learning rate |
+| `MOMENTUM` | `0.9` | SGD momentum |
+| `PARTITION_SEED` | `42` | Seed used to create reproducible partitions |
+
+With `MIN_CLIENTS_FOR_ROUND=2`, a round may start with two clients if the third
+has not joined yet. Set it to `3` if a round must wait for all three clients.
+
+## MQTT Broker Security
+
+The Compose setup is intended for local development. Do not expose the broker
+or dashboard publicly with development credentials. EMQX 5.7 reports
+`EMQX_AUTHENTICATION__ENABLE` as an unknown environment variable; it is not a
+supported way to turn MQTT authentication on or off. Configure an MQTT
+authenticator using EMQX 5.7's supported Dashboard or configuration workflow
+before deploying beyond a local prototype. The development Erlang cookie
+warning should also be addressed before using EMQX in a cluster or production.
+
+TLS and authentication are not configured for the FL clients in this
+prototype.
+
+## LWT (Last Will and Testament)
+
+Each MQTT client registers a Last Will on `fl/clients/leave`. If it loses its
+connection unexpectedly, EMQX publishes the will so the server can remove the
+client from the active set. On a graceful shutdown, the client publishes a
+departure message before disconnecting.
+
+## Possible Extensions
+
+- Use the downloaded MNIST test split to report model accuracy after each
+  round.
+- Add a validation split for development-time model selection.
+- Replace the `SimpleCNN` model in both client and server.
+- Store client datasets separately if strict data isolation is required.
+- Implement and test EMQX authentication and TLS for non-local deployments.
+- Replace the IID partitioner with a non-IID split for heterogeneous data.
