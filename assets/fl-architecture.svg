@@ -12,54 +12,49 @@
   <!-- Shared MNIST data -->
   <rect x="28" y="155" width="180" height="125" rx="8" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="118" y="184" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#0f1f55">Shared MNIST data</text>
-  <text x="118" y="215" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">Training: 60,000 images</text>
-  <text x="118" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">Test: 10,000 images (downloaded)</text>
-  <text x="118" y="261" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">host data directory</text>
+  <text x="118" y="215" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">60,000 train</text>
+  <text x="118" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">10,000 test</text>
+  <text x="118" y="261" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">./data</text>
 
   <!-- FL clients -->
   <rect x="278" y="98" width="220" height="235" rx="10" fill="#faf8ff" stroke="#c56afa" stroke-width="1.5"/>
   <text x="388" y="126" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#0f1f55">FL clients</text>
   <rect x="304" y="145" width="168" height="48" rx="7" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="388" y="165" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#0f1f55">fl_client_1</text>
-  <text x="388" y="183" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">training shard 0</text>
+  <text x="388" y="183" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">shard 0</text>
   <rect x="304" y="203" width="168" height="48" rx="7" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="388" y="223" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#0f1f55">fl_client_2</text>
-  <text x="388" y="241" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">training shard 1</text>
+  <text x="388" y="241" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">shard 1</text>
   <rect x="304" y="261" width="168" height="48" rx="7" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="388" y="281" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#0f1f55">fl_client_3</text>
-  <text x="388" y="299" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">training shard 2</text>
+  <text x="388" y="299" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">shard 2</text>
 
   <!-- EMQX broker -->
   <rect x="598" y="155" width="180" height="125" rx="8" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="688" y="184" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#0f1f55">EMQX broker</text>
-  <text x="688" y="215" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">MQTT message routing</text>
-  <text x="688" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">no training or aggregation</text>
+  <text x="688" y="215" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">MQTT routing</text>
+  <text x="688" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#0f1f55">:1883</text>
 
   <!-- FL server -->
   <rect x="912" y="155" width="180" height="125" rx="8" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
   <text x="1002" y="184" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#0f1f55">FL server</text>
   <text x="1002" y="215" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">round coordination</text>
-  <text x="1002" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">FedAvg aggregation</text>
+  <text x="1002" y="238" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">weighted FedAvg</text>
   <text x="1002" y="261" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" fill="#0f1f55">global model</text>
 
   <!-- Horizontal arrows -->
   <line x1="208" y1="217" x2="278" y2="217" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="243" y="205" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">training shards</text>
 
   <line x1="498" y1="217" x2="598" y2="217" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="548" y="205" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">join + updates</text>
 
   <line x1="778" y1="203" x2="912" y2="203" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="845" y="191" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">client messages</text>
   <line x1="912" y1="230" x2="778" y2="230" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="845" y="245" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">server broadcasts</text>
 
   <line x1="598" y1="245" x2="498" y2="245" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="548" y="260" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">model + round data</text>
 
   <!-- Dataset initializer -->
   <rect x="278" y="365" width="220" height="44" rx="7" fill="#eef5ff" stroke="#6475a4" stroke-width="1.5"/>
-  <text x="388" y="392" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#0f1f55">dataset_init</text>
-  <text x="388" y="412" text-anchor="middle" font-family="Arial, sans-serif" font-size="10" fill="#0f1f55">downloads MNIST before clients start</text>
+  <text x="388" y="383" text-anchor="middle" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#0f1f55">dataset_init</text>
+  <text x="388" y="402" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" fill="#0f1f55">download MNIST</text>
   <line x1="388" y1="365" x2="388" y2="333" stroke="#6475a4" stroke-width="1.5" marker-end="url(#arrow)"/>
 </svg>
