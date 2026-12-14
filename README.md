@@ -7,43 +7,9 @@ the server for weighted Federated Averaging (FedAvg).
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph compose["Docker Compose network"]
-        direction LR
-
-        broker["<b>EMQX Broker</b><br/>MQTT :1883"]
-        server["<b>FL Server</b><br/>FedAvg aggregation"]
-
-        subgraph clients["Training clients"]
-            direction TB
-            c1["<b>Client 1</b><br/>MNIST shard 0"]
-            c2["<b>Client 2</b><br/>MNIST shard 1"]
-            c3["<b>Client 3</b><br/>MNIST shard 2"]
-        end
-
-        init["<b>Dataset initializer</b><br/>Downloads MNIST"]
-    end
-
-    data[("Host data<br/>./data")]
-
-    broker <-->|"join · leave · requirements"| server
-    broker <-->|"global parameters · local updates"| clients
-    init -->|"populates"| data
-    data -->|"mounted read-only"| clients
-
-    classDef broker fill:#7c3aed,color:#fff,stroke:#5b21b6,stroke-width:2px
-    classDef server fill:#2563eb,color:#fff,stroke:#1d4ed8,stroke-width:2px
-    classDef client fill:#0891b2,color:#fff,stroke:#0e7490,stroke-width:2px
-    classDef dataNode fill:#475569,color:#fff,stroke:#334155,stroke-width:2px
-    classDef initNode fill:#64748b,color:#fff,stroke:#475569,stroke-width:2px
-
-    class broker broker
-    class server server
-    class c1,c2,c3 client
-    class data dataNode
-    class init initNode
-```
+<p align="center">
+  <img src="./assets/fl-architecture.svg" alt="Federated learning MQTT architecture" width="100%">
+</p>
 
 Compose starts EMQX, the FL server, three FL clients, and a one-shot MNIST
 initializer. The server builds the shared `fl-mqtt-edge:latest` image from the
